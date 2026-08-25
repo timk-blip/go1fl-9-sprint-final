@@ -18,7 +18,7 @@ var wg sync.WaitGroup
 func generateRandomElements(size int) []int {
 	slice := make([]int, size)
 	if size == 0 {
-		return slice
+		return nil
 	}
 	for i := range slice {
 		slice[i] = rand.Int()
@@ -44,10 +44,31 @@ func maximum(data []int) int {
 }
 
 // maxChunks returns the maximum number of elements in a chunks.
-func maxChunks(data []int, results chan int) {
-	defer wg.Done()
-	maxI := maximum(data)
-	results <- maxI
+func maxChunks(data []int) int {
+	results := make(chan int, CHUNKS)
+	wg.Add(CHUNKS)
+	chunkSize := len(data) / CHUNKS
+	for i := 0; i < CHUNKS; i++ {
+		n := i * chunkSize
+		end := n + chunkSize
+		if i == CHUNKS-1 {
+			end = len(data)
+		}
+		chunk := data[n:end]
+		go func() {
+			defer wg.Done()
+			results <- maximum(chunk)
+		}()
+	}
+	wg.Wait()
+
+	maxParallel := 0
+	for i := 0; i < CHUNKS; i++ {
+		if v := <-results; v > maxParallel {
+			maxParallel = v
+		}
+	}
+	return maxParallel
 }
 
 func main() {
@@ -61,21 +82,8 @@ func main() {
 	fmt.Printf("Максимальное значение элемента: %d\nВремя поиска: %d ms\n", maxI, elapsed)
 
 	fmt.Printf("Ищем максимальное значение в %d потоков\n", CHUNKS)
-	results := make(chan int, CHUNKS)
 	start2 := time.Now()
-	wg.Add(CHUNKS)
-	chunkSize := SIZE / CHUNKS
-	for i := 0; i < CHUNKS; i++ {
-		go maxChunks(slice[i*chunkSize:(i+1)*chunkSize], results)
-	}
-	wg.Wait()
-	maxParallel := 0
-	for i := 0; i < CHUNKS; i++ {
-		if v := <-results; v > maxParallel {
-			maxParallel = v
-		}
-	}
+	maxParallel := maxChunks(slice)
 	elapsed2 := time.Since(start2).Milliseconds()
-
 	fmt.Printf("Максимальное значение элемента: %d\nВремя поиска: %d ms\n", maxParallel, elapsed2)
 }
